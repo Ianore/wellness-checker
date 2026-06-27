@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>FaceWell</title>
+<style>
+/* ── Reset & Base ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#050a0e;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#e8f0f7}
+
+/* ── Pages ── */
+.page{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center}
+.page.active{display:flex}
+
+/* ════════════════════════════════
+   SCAN PAGE
+════════════════════════════════ */
+#page-scan{background:#050a0e}
+
+#video-bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);filter:brightness(1.05) contrast(1.05)}
+#scan-canvas{display:none}
+
+/* ── Overlay layers ── */
+.scan-overlay{position:absolute;inset:0;pointer-events:none}
+
+/* vignette */
+.vignette{position:absolute;inset:0;background:radial-gradient(ellipse 70% 70% at 50% 50%, transparent 40%, rgba(5,10,14,0.85) 100%)}
+
+/* top bar */
+.top-bar{position:absolute;top:0;left:0;right:0;padding:env(safe-area-inset-top,16px) 24px 16px;display:flex;align-items:center;justify-content:space-between;z-index:10}
+.app-logo{display:flex;align-items:center;gap:8px}
+.logo-dot{width:10px;height:10px;border-radius:50%;background:#00e676;box-shadow:0 0 10px #00e676;animation:pulse-dot 2s ease-in-out infinite}
+@keyframes pulse-dot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(.85)}}
+.logo-name{font-size:15px;font-weight:600;letter-spacing:.04em;color:#e8f0f7}
+.history-btn{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.15);background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;transition:background .2s;pointer-events:all}
+.history-btn:hover{background:rgba(255,255,255,.12)}
+
+/* light meter */
+.light-bar{position:absolute;top:80px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:rgba(5,10,14,.7);border:1px solid rgba(255,255,255,.1);border-radius:20px;padding:6px 14px;z-index:10;transition:opacity .4s}
+.light-icon{font-size:13px}
+.light-label{font-size:11px;font-weight:500;letter-spacing:.04em}
+.light-ok{color:#00e676}
+.light-low{color:#ffab40}
+.light-hi{color:#ff6b6b}
+
+/* face oval */
+.oval-wrap{position:absolute;top:50%;left:50%;transform:translate(-50%,-54%);z-index:5}
+.oval-svg{overflow:visible}
+.oval-track{fill:none;stroke:rgba(255,255,255,.12);stroke-width:2}
+.oval-progress{fill:none;stroke:#00e676;stroke-width:2.5;stroke-linecap:round;transition:stroke .4s;filter:drop-shadow(0 0 6px #00e676)}
+.oval-dashes{fill:none;stroke:rgba(255,255,255,.08);stroke-width:1;stroke-dasharray:6 8}
+
+/* scan lines */
+.scanline-h{position:absolute;left:10%;right:10%;height:1px;background:linear-gradient(90deg,transparent,#00e676,transparent);opacity:0;animation:scan-h 2.5s ease-in-out infinite}
+.scanline-v{position:absolute;top:10%;bottom:10%;width:1px;background:linear-gradient(0deg,transparent,#00e676bb,transparent);opacity:0;animation:scan-v 3s ease-in-out infinite .5s}
+@keyframes scan-h{0%{top:8%;opacity:0}5%{opacity:.8}50%{top:92%;opacity:.8}55%,100%{top:92%;opacity:0}}
+@keyframes scan-v{0%{left:10%;opacity:0}5%{opacity:.6}50%{left:90%;opacity:.6}55%,100%{left:90%;opacity:0}}
+
+/* region highlight dots */
+.region-dots{position:absolute;inset:0}
+.rdot{position:absolute;width:6px;height:6px;border-radius:50%;background:#00e676;box-shadow:0 0 8px #00e676;transform:translate(-50%,-50%);opacity:0;transition:opacity .3s}
+
+/* status badge */
+.status-badge{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 200px);left:50%;transform:translateX(-50%);background:rgba(5,10,14,.85);border:1px solid rgba(255,255,255,.12);border-radius:24px;padding:10px 22px;z-index:10;text-align:center;min-width:220px;backdrop-filter:blur(8px)}
+.status-main{font-size:14px;font-weight:500;color:#e8f0f7}
+.status-sub{font-size:11px;color:rgba(232,240,247,.5);margin-top:3px}
+
+/* countdown */
+.countdown-ring{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 120px);left:50%;transform:translateX(-50%);z-index:10;display:none}
+.countdown-ring svg{overflow:visible}
+.cd-track{fill:none;stroke:rgba(255,255,255,.1);stroke-width:3}
+.cd-fill{fill:none;stroke:#00e676;stroke-width:3;stroke-linecap:round;stroke-dasharray:157;stroke-dashoffset:157;transition:stroke-dashoffset 1s linear;filter:drop-shadow(0 0 6px #00e676)}
+.cd-num{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:24px;font-weight:700;color:#00e676}
+
+/* tips */
+.tips-strip{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 40px);left:50%;transform:translateX(-50%);font-size:11px;color:rgba(232,240,247,.35);letter-spacing:.03em;white-space:nowrap;z-index:10}
+
+/* brightness boost hint */
+.boost-hint{position:absolute;inset:0;background:rgba(255,255,200,.04);pointer-events:none;opacity:0;transition:opacity .5s;z-index:2}
+
+/* ════════════════════════════════
+   ANALYZING PAGE
+════════════════════════════════ */
+#page-analyzing{background:#050a0e;gap:0}
+.analyze-captured{width:100%;height:100%;object-fit:cover;position:absolute;inset:0;transform:scaleX(-1);filter:brightness(.35) blur(6px)}
+.analyze-content{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:20px;padding:2rem}
+.analyze-face-preview{width:120px;height:140px;border-radius:60px 60px 50px 50px;overflow:hidden;border:2px solid rgba(0,230,118,.4);box-shadow:0 0 40px rgba(0,230,118,.15)}
+.analyze-face-preview img{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.analyze-title{font-size:22px;font-weight:600;letter-spacing:-.02em;text-align:center}
+.analyze-title span{color:#00e676}
+.analyze-steps{display:flex;flex-direction:column;gap:10px;width:100%;max-width:320px}
+.astep{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.07);transition:all .4s}
+.astep.done{background:rgba(0,230,118,.06);border-color:rgba(0,230,118,.2)}
+.astep.active{background:rgba(0,230,118,.08);border-color:rgba(0,230,118,.3)}
+.astep-icon{width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:13px;flex-shrink:0;border:1px solid rgba(255,255,255,.1);transition:all .4s}
+.astep.done .astep-icon{background:rgba(0,230,118,.2);border-color:rgba(0,230,118,.4);color:#00e676}
+.astep.active .astep-icon{border-color:rgba(0,230,118,.5);animation:spin-step .8s linear infinite}
+@keyframes spin-step{to{transform:rotate(360deg)}}
+.astep-text{font-size:12px;color:rgba(232,240,247,.6)}
+.astep.done .astep-text,.astep.active .astep-text{color:#e8f0f7}
+.analyze-bar{width:100%;max-width:320px;height:3px;background:rgba(255,255,255,.08);border-radius:2px;overflow:hidden}
+.analyze-bar-fill{height:100%;background:linear-gradient(90deg,#00e676,#40c4ff);border-radius:2px;width:0%;transition:width .6s ease}
+
+/* ════════════════════════════════
+   RESULTS PAGE
+════════════════════════════════ */
+#page-results{background:#060c12;align-items:stretch;justify-content:flex-start;overflow-y:auto;overflow-x:hidden}
+
+.results-header{position:relative;min-height:220px;flex-shrink:0;overflow:hidden}
+.rh-bg{position:absolute;inset:0;object-fit:cover;transform:scaleX(-1);filter:brightness(.25) blur(4px);width:100%}
+.rh-overlay{position:absolute;inset:0;background:linear-gradient(to bottom, rgba(6,12,18,.2), #060c12)}
+.rh-content{position:relative;z-index:2;padding:env(safe-area-inset-top,20px) 20px 24px;display:flex;flex-direction:column;align-items:center;gap:16px}
+.back-btn{position:absolute;top:env(safe-area-inset-top,16px);left:16px;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:16px;z-index:5}
+.score-ring-wrap{position:relative;display:flex;align-items:center;justify-content:center;margin-top:10px}
+.score-ring-wrap svg{overflow:visible}
+.sr-track{fill:none;stroke:rgba(255,255,255,.08);stroke-width:6}
+.sr-fill{fill:none;stroke-width:6;stroke-linecap:round;transition:stroke-dashoffset 1.5s cubic-bezier(.4,0,.2,1)}
+.sr-fill.hi{stroke:#00e676;filter:drop-shadow(0 0 8px #00e67680)}
+.sr-fill.mid{stroke:#ffab40;filter:drop-shadow(0 0 8px #ffab4080)}
+.sr-fill.lo{stroke:#ff6b6b;filter:drop-shadow(0 0 8px #ff6b6b80)}
+.score-inner{position:absolute;text-align:center}
+.score-num{font-size:38px;font-weight:700;line-height:1}
+.score-lbl{font-size:11px;color:rgba(232,240,247,.5);margin-top:2px;letter-spacing:.04em}
+.rh-title{font-size:16px;font-weight:600;text-align:center}
+.rh-sub{font-size:12px;color:rgba(232,240,247,.5);text-align:center;line-height:1.6;max-width:300px}
+
+.results-body{padding:0 16px 100px;display:flex;flex-direction:column;gap:16px}
+
+.r-section-title{font-size:10px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:rgba(232,240,247,.35);margin-top:8px;margin-bottom:-4px;padding-left:4px}
+
+/* cards */
+.r-card{background:#0d1820;border:1px solid rgba(255,255,255,.07);border-radius:14px;overflow:hidden}
+.r-card-header{padding:12px 14px 10px;display:flex;align-items:center;gap:10px;border-bottom:1px solid rgba(255,255,255,.05)}
+.r-card-icon{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0}
+.r-card-title{font-size:13px;font-weight:500}
+.r-card-badge{margin-left:auto;font-size:10px;font-weight:600;padding:3px 9px;border-radius:12px;letter-spacing:.03em}
+.b-hi{background:rgba(255,107,107,.15);color:#ff6b6b}
+.b-md{background:rgba(255,171,64,.15);color:#ffab40}
+.b-lo{background:rgba(64,196,255,.15);color:#40c4ff}
+.r-card-body{padding:12px 14px;font-size:12px;color:rgba(232,240,247,.6);line-height:1.65}
+
+/* positive card */
+.pos-card{background:rgba(0,230,118,.05);border:1px solid rgba(0,230,118,.15);border-radius:14px;padding:12px 14px;font-size:12px;color:rgba(232,240,247,.7);line-height:1.65}
+.pos-card strong{color:#00e676;font-weight:500}
+
+/* food grid */
+.food-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:8px;padding:12px 14px}
+.food-chip{background:rgba(0,230,118,.07);border:1px solid rgba(0,230,118,.15);border-radius:20px;padding:6px 10px;font-size:11px;color:#7fffba;text-align:center}
+
+/* activity list */
+.act-list{padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.act-item{display:flex;gap:10px;align-items:flex-start}
+.act-num{width:20px;height:20px;border-radius:50%;background:rgba(64,196,255,.12);border:1px solid rgba(64,196,255,.25);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#40c4ff;flex-shrink:0;margin-top:1px}
+.act-text{font-size:12px;color:rgba(232,240,247,.65);line-height:1.6}
+
+/* obs box */
+.obs-box{padding:12px 14px;font-size:12px;color:rgba(232,240,247,.55);line-height:1.7}
+
+/* disclaimer */
+.disclaimer{background:rgba(255,171,64,.05);border:1px solid rgba(255,171,64,.15);border-radius:12px;padding:12px 14px;font-size:11px;color:rgba(255,171,64,.7);line-height:1.6;display:flex;gap:8px}
+
+/* retake bar */
+.retake-bar{position:fixed;bottom:0;left:0;right:0;padding:16px 20px calc(env(safe-area-inset-bottom,0px) + 16px);background:linear-gradient(to top,#060c12 60%,transparent);display:flex;gap:10px;z-index:20}
+.btn-retake{flex:1;padding:13px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#e8f0f7;font-size:14px;font-weight:500;cursor:pointer;transition:background .2s}
+.btn-retake:hover{background:rgba(255,255,255,.12)}
+.btn-save{flex:1;padding:13px;border-radius:12px;background:#00e676;border:none;color:#050a0e;font-size:14px;font-weight:600;cursor:pointer;transition:filter .2s}
+.btn-save:hover{filter:brightness(1.1)}
+
+/* ════════════════════════════════
+   HISTORY PANEL
+════════════════════════════════ */
+#panel-history{position:fixed;inset:0;background:rgba(5,10,14,.95);z-index:100;display:none;flex-direction:column;backdrop-filter:blur(10px)}
+#panel-history.open{display:flex}
+.hist-header{padding:env(safe-area-inset-top,20px) 20px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid rgba(255,255,255,.07)}
+.hist-close{width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.07);border:none;color:#e8f0f7;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.hist-title{font-size:15px;font-weight:600}
+.hist-body{flex:1;overflow-y:auto;padding:16px}
+.hist-empty{text-align:center;color:rgba(232,240,247,.3);font-size:13px;padding:3rem 0}
+.hist-item{background:#0d1820;border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;transition:border-color .2s;display:flex;align-items:center;gap:14px}
+.hist-item:hover{border-color:rgba(255,255,255,.15)}
+.hist-score{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;border:2px solid;flex-shrink:0}
+.hist-score.hi{border-color:#00e676;color:#00e676}
+.hist-score.mid{border-color:#ffab40;color:#ffab40}
+.hist-score.lo{border-color:#ff6b6b;color:#ff6b6b}
+.hist-info{flex:1}
+.hist-date{font-size:11px;color:rgba(232,240,247,.4)}
+.hist-label{font-size:13px;font-weight:500;margin-top:2px}
+.hist-flags{font-size:11px;color:rgba(232,240,247,.4);margin-top:3px}
+
+/* toast */
+#toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%) translateY(20px);background:#1a2730;border:1px solid rgba(0,230,118,.3);border-radius:10px;padding:10px 18px;font-size:12px;color:#7fffba;opacity:0;transition:all .3s;z-index:200;white-space:nowrap}
+#toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<!-- ═══ SCAN PAGE ═══════════════════════════════════════════ -->
+<div id="page-scan" class="page active">
+  <video id="video-bg" autoplay playsinline muted></video>
+  <canvas id="scan-canvas"></canvas>
+
+  <div class="boost-hint" id="boost-hint"></div>
+  <div class="vignette"></div>
+
+  <!-- Top bar -->
+  <div class="top-bar">
+    <div class="app-logo">
+      <div class="logo-dot"></div>
+      <span class="logo-name">FACEWELL</span>
+    </div>
+    <div class="history-btn" id="history-btn" title="View history">🕐</div>
+  </div>
+
+  <!-- Light meter -->
+  <div class="light-bar" id="light-bar">
+    <span class="light-icon">💡</span>
+    <span class="light-label" id="light-label">Checking light…</span>
+  </div>
+
+  <!-- Face oval -->
+  <div class="oval-wrap" id="oval-wrap">
+    <svg class="oval-svg" width="220" height="280" viewBox="0 0 220 280">
+      <ellipse class="oval-dashes" cx="110" cy="140" rx="102" ry="133" stroke-dasharray="6 8"/>
+      <ellipse class="oval-track" cx="110" cy="140" rx="102" ry="133"/>
+      <ellipse class="oval-progress" id="oval-prog" cx="110" cy="140" rx="102" ry="133"
+        stroke-dasharray="748" stroke-dashoffset="748"/>
+    </svg>
+    <!-- scan lines inside oval -->
+    <div class="scanline-h" id="sh" style="top:50%"></div>
+    <div class="scanline-v" id="sv" style="left:50%"></div>
+    <!-- region dots -->
+    <div class="region-dots" id="rdots"></div>
+  </div>
+
+  <!-- Status badge -->
+  <div class="status-badge">
+    <div class="status-main" id="status-main">Starting camera…</div>
+    <div class="status-sub" id="status-sub">Please allow camera access</div>
+  </div>
+
+  <!-- Countdown -->
+  <div class="countdown-ring" id="cd-ring">
+    <svg width="70" height="70" viewBox="0 0 70 70">
+      <circle class="cd-track" cx="35" cy="35" r="25"/>
+      <circle class="cd-fill" id="cd-fill" cx="35" cy="35" r="25"
+        transform="rotate(-90 35 35)"/>
+    </svg>
+    <div class="cd-num" id="cd-num">3</div>
+  </div>
+
+  <div class="tips-strip" id="tips">Look straight ahead · Good lighting helps</div>
+</div>
+
+<!-- ═══ ANALYZING PAGE ══════════════════════════════════════ -->
+<div id="page-analyzing" class="page">
+  <img id="analyze-bg" class="analyze-captured" src="" alt="">
+  <div class="analyze-content">
+    <div class="analyze-face-preview"><img id="analyze-preview" src="" alt=""></div>
+    <div class="analyze-title">Analyzing your<br><span>wellness markers</span></div>
+    <div class="analyze-bar"><div class="analyze-bar-fill" id="a-bar-fill"></div></div>
+    <div class="analyze-steps" id="a-steps">
+      <div class="astep" data-i="0"><div class="astep-icon">⬤</div><span class="astep-text">Normalizing for skin tone &amp; lighting</span></div>
+      <div class="astep" data-i="1"><div class="astep-icon">⬤</div><span class="astep-text">Sampling skin luminosity regions</span></div>
+      <div class="astep" data-i="2"><div class="astep-icon">⬤</div><span class="astep-text">Analyzing eye &amp; lip indicators</span></div>
+      <div class="astep" data-i="3"><div class="astep-icon">⬤</div><span class="astep-text">Detecting nutrient markers</span></div>
+      <div class="astep" data-i="4"><div class="astep-icon">⬤</div><span class="astep-text">Building your wellness report</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ RESULTS PAGE ════════════════════════════════════════ -->
+<div id="page-results" class="page">
+  <div class="results-header">
+    <img id="rh-bg" class="rh-bg" src="" alt="">
+    <div class="rh-overlay"></div>
+    <div class="back-btn" id="back-btn">←</div>
+    <div class="rh-content">
+      <div class="score-ring-wrap">
+        <svg width="130" height="130" viewBox="0 0 130 130">
+          <circle class="sr-track" cx="65" cy="65" r="55" transform="rotate(-90 65 65)"/>
+          <circle class="sr-fill hi" id="sr-fill" cx="65" cy="65" r="55"
+            transform="rotate(-90 65 65)" stroke-dasharray="345.4" stroke-dashoffset="345.4"/>
+        </svg>
+        <div class="score-inner">
+          <div class="score-num" id="r-score-num">0</div>
+          <div class="score-lbl">/ 100</div>
+        </div>
+      </div>
+      <div class="rh-title" id="r-title">Wellness Score</div>
+      <div class="rh-sub" id="r-summary"></div>
+    </div>
+  </div>
+  <div class="results-body" id="results-body"></div>
+  <div class="retake-bar">
+    <button class="btn-retake" id="btn-retake">↩ Retake Scan</button>
+    <button class="btn-save" id="btn-save">Save Report 💾</button>
+  </div>
+</div>
+
+<!-- ═══ HISTORY PANEL ═══════════════════════════════════════ -->
+<div id="panel-history">
+  <div class="hist-header">
+    <button class="hist-close" id="hist-close">✕</button>
+    <span class="hist-title">Scan History</span>
+  </div>
+  <div class="hist-body" id="hist-body"></div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+const state = {
+  stream: null,
+  detectionLoop: null,
+  countdownTimer: null,
+  countdownVal: 3,
+  phase: 'idle',      // idle | searching | locked | countdown | analyzing
+  capturedDataURL: null,
+  lastResult: null,
+  faceHoldFrames: 0,
+  HOLD_NEEDED: 18,    // frames face must hold before countdown
+};
+
+// ── DOM ─────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const pages = { scan: $('page-scan'), analyzing: $('page-analyzing'), results: $('page-results') };
+
+function showPage(name){
+  Object.values(pages).forEach(p=>p.classList.remove('active'));
+  if(pages[name]) pages[name].classList.add('active');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CAMERA BOOT
+// ═══════════════════════════════════════════════════════════════
+async function startCamera(){
+  try{
+    const constraints = {
+      video:{
+        facingMode:'user',
+        width:{ideal:1280},
+        height:{ideal:960},
+        // request wide aperture for low-light
+        advanced:[{exposureMode:'continuous'},{whiteBalanceMode:'continuous'},{focusMode:'continuous'}]
+      }
+    };
+    state.stream = await navigator.mediaDevices.getUserMedia(constraints);
+    $('video-bg').srcObject = state.stream;
+    $('video-bg').onloadedmetadata = () => {
+      $('video-bg').play();
+      setStatus('searching','Position your face in the oval');
+      startDetectionLoop();
+    };
+  } catch(e){
+    setStatus('error','Camera access denied — please reload and allow permission','');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DETECTION LOOP — runs on requestAnimationFrame
+// ═══════════════════════════════════════════════════════════════
+function startDetectionLoop(){
+  const video = $('video-bg');
+  const cvs   = $('scan-canvas');
+  const ctx   = cvs.getContext('2d');
+
+  function loop(){
+    if(state.phase === 'analyzing') return;
+    state.detectionLoop = requestAnimationFrame(loop);
+
+    if(video.readyState < 2) return;
+
+    cvs.width  = video.videoWidth  || 640;
+    cvs.height = video.videoHeight || 480;
+    ctx.save(); ctx.translate(cvs.width,0); ctx.scale(-1,1);
+    ctx.drawImage(video,0,0); ctx.restore();
+
+    const W = cvs.width, H = cvs.height;
+
+    // ── 1. Light quality check ────────────────────────────────
+    const centerSample = sampleRegion(ctx, W*.3, H*.2, W*.4, H*.5);
+    const lum = luminance(centerSample.r, centerSample.g, centerSample.b);
+    updateLightMeter(lum);
+
+    // ── 2. Face presence heuristic ────────────────────────────
+    // Check: center region should be warmer & brighter than edges
+    const ctr  = sampleRegion(ctx, W*.3, H*.15, W*.4, H*.55);
+    const edge = sampleRegion(ctx, W*.05, H*.1, W*.15, H*.7);
+    const faceScore = scoreFacePresence(ctr, edge, W, H, ctx, lum);
+
+    if(faceScore > 0.52){
+      state.faceHoldFrames = Math.min(state.faceHoldFrames + 1, state.HOLD_NEEDED + 5);
+    } else {
+      state.faceHoldFrames = Math.max(state.faceHoldFrames - 2, 0);
+    }
+
+    const confidence = state.faceHoldFrames / state.HOLD_NEEDED;
+    updateOvalProgress(confidence);
+
+    if(state.phase === 'countdown') return; // let countdown handle itself
+
+    if(confidence >= 1.0 && state.phase !== 'countdown'){
+      beginCountdown(cvs, ctx);
+    } else if(confidence > 0.4 && state.phase !== 'locked'){
+      state.phase = 'locked';
+      setStatus('locked','Hold still — face detected 👤','Scanning in progress…');
+      showRegionDots(true);
+    } else if(confidence <= 0.4 && state.phase !== 'searching'){
+      state.phase = 'searching';
+      setStatus('searching','Position your face in the oval','');
+      showRegionDots(false);
+      updateOvalColor('search');
+    }
+  }
+  loop();
+}
+
+// ── Face presence score ─────────────────────────────────────────
+function scoreFacePresence(ctr, edge, W, H, ctx, lum){
+  // Skin heuristic: center warmer (higher R relative to B) than edges
+  const warmth = (ctr.r - ctr.b) - (edge.r - edge.b);
+  // Presence of middle-brightness (not too dark, not background-bright)
+  const inRange = (ctr.r > 45 && ctr.r < 235 && ctr.g > 30 && ctr.b > 20) ? 1 : 0;
+  // Skin tone detector — works across all skin tones using relative ratios
+  const skinLike = isSkinTone(ctr.r, ctr.g, ctr.b) ? 1 : 0;
+  // Light-adapted: in low light, relax threshold
+  const lumAdj = lum < 0.25 ? 0.15 : 0;
+
+  return (warmth/60)*0.3 + inRange*0.25 + skinLike*0.45 + lumAdj;
+}
+
+// Skin tone detection that works across all skin tones (Fitzpatrick I–VI)
+function isSkinTone(r,g,b){
+  // Normalized
+  const nr = r/(r+g+b+1), ng = g/(r+g+b+1), nb = b/(r+g+b+1);
+  // Rule: R dominant, G slightly less, B least — relative ratios
+  const rDom = nr > ng && nr > nb;
+  // R-G gap reasonable, not too saturated (avoids red objects)
+  const rgGap = r - g;
+  const bright = (r+g+b)/3;
+  // Works for very dark skin (low brightness but still rDom)
+  return rDom && rgGap > -15 && rgGap < 90 && bright > 35 && r > 50;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// COUNTDOWN
+// ═══════════════════════════════════════════════════════════════
+function beginCountdown(cvs, ctx){
+  state.phase = 'countdown';
+  state.countdownVal = 3;
+  $('cd-ring').style.display = 'block';
+  $('cd-num').textContent = '3';
+  $('cd-fill').style.strokeDashoffset = '0';
+  setStatus('countdown','Great! Stay still…','Scanning in 3…');
+  updateOvalColor('lock');
+
+  let dashPerSecond = 157/3;
+  let offset = 0;
+
+  state.countdownTimer = setInterval(()=>{
+    state.countdownVal--;
+    offset += dashPerSecond;
+    $('cd-fill').style.strokeDashoffset = Math.min(offset, 157);
+
+    if(state.countdownVal <= 0){
+      clearInterval(state.countdownTimer);
+      $('cd-ring').style.display = 'none';
+      captureAndAnalyze(cvs, ctx);
+    } else {
+      $('cd-num').textContent = state.countdownVal;
+      $('status-sub').textContent = `Scanning in ${state.countdownVal}…`;
+    }
+  }, 1000);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CAPTURE
+// ═══════════════════════════════════════════════════════════════
+function captureAndAnalyze(cvs, ctx){
+  state.phase = 'analyzing';
+  cancelAnimationFrame(state.detectionLoop);
+
+  // Flash
+  const flash = document.createElement('div');
+  flash.style.cssText='position:fixed;inset:0;background:#fff;z-index:999;opacity:1;transition:opacity .4s';
+  document.body.appendChild(flash);
+  setTimeout(()=>{flash.style.opacity='0'; setTimeout(()=>flash.remove(),400)},80);
+
+  state.capturedDataURL = cvs.toDataURL('image/jpeg', 0.92);
+
+  // Set up analyzing page
+  $('analyze-bg').src = state.capturedDataURL;
+  $('analyze-preview').src = state.capturedDataURL;
+  showPage('analyzing');
+  runAnalysisSequence(cvs, ctx);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ANALYSIS SEQUENCE WITH ANIMATED STEPS
+// ═══════════════════════════════════════════════════════════════
+function runAnalysisSequence(cvs, ctx){
+  const steps = document.querySelectorAll('.astep');
+  const barFill = $('a-bar-fill');
+  const durations = [900, 800, 900, 800, 700];
+  let current = 0;
+
+  // Pre-compute result immediately
+  const result = analyzeCanvas(cvs, ctx);
+  state.lastResult = result;
+
+  function nextStep(){
+    if(current >= steps.length){
+      barFill.style.width = '100%';
+      setTimeout(()=>showResults(result), 400);
+      return;
+    }
+    steps[current].classList.add('active');
+    steps[current].querySelector('.astep-icon').textContent = '↻';
+    barFill.style.width = ((current+0.5)/steps.length*100)+'%';
+
+    setTimeout(()=>{
+      steps[current].classList.remove('active');
+      steps[current].classList.add('done');
+      steps[current].querySelector('.astep-icon').textContent = '✓';
+      barFill.style.width = ((current+1)/steps.length*100)+'%';
+      current++;
+      setTimeout(nextStep, 120);
+    }, durations[current]);
+  }
+  nextStep();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CORE ANALYSIS ENGINE
+// ═══════════════════════════════════════════════════════════════
+function analyzeCanvas(cvs, ctx){
+  const W = cvs.width, H = cvs.height;
+
+  // ── Step 1: Adaptive baseline (normalize for skin tone & light) ──
+  const faceSample = sampleRegion(ctx, W*.25, H*.1, W*.5, H*.75);
+  const baseLum = luminance(faceSample.r, faceSample.g, faceSample.b);
+  const lightBoost = baseLum < 0.25 ? (0.25/Math.max(baseLum,0.05)) : 1.0;
+  const darkBoost  = baseLum < 0.15 ? 1.4 : 1.0;
+
+  function boosted(px){ return {r:Math.min(px.r*lightBoost,255), g:Math.min(px.g*lightBoost,255), b:Math.min(px.b*lightBoost,255)} }
+
+  // ── Step 2: Sample regions ────────────────────────────────────
+  const raw = {
+    forehead  : sampleRegion(ctx, W*.3,  H*.07, W*.4,  H*.16),
+    leftCheek : sampleRegion(ctx, W*.13, H*.38, W*.2,  H*.2),
+    rightCheek: sampleRegion(ctx, W*.67, H*.38, W*.2,  H*.2),
+    nose      : sampleRegion(ctx, W*.42, H*.35, W*.16, H*.18),
+    leftEye   : sampleRegion(ctx, W*.22, H*.27, W*.2,  H*.09),
+    rightEye  : sampleRegion(ctx, W*.58, H*.27, W*.2,  H*.09),
+    lips      : sampleRegion(ctx, W*.37, H*.62, W*.26, H*.1),
+    underEye  : sampleRegion(ctx, W*.3,  H*.37, W*.4,  H*.08),
+    chin      : sampleRegion(ctx, W*.37, H*.75, W*.26, H*.1),
+  };
+
+  const reg = {};
+  Object.keys(raw).forEach(k=>{ reg[k]=boosted(raw[k]); });
+
+  // ── Step 3: Personal baseline (relative analysis, not absolute) ──
+  const skinParts = [reg.forehead, reg.leftCheek, reg.rightCheek, reg.chin, reg.nose];
+  const baseline = avgOf(skinParts);
+  const baseSat  = colorSaturation(baseline.r, baseline.g, baseline.b);
+  const baseBri  = luminance(baseline.r, baseline.g, baseline.b);
+
+  // Relative metrics — all compared to person's own baseline
+  const metrics = {
+    // Warmth ratio: how warm is skin relative to itself
+    warmth      : (baseline.r - baseline.b) / Math.max(baseline.r, 1),
+    // Lip saturation relative to baseline saturation
+    lipRelSat   : colorSaturation(reg.lips.r, reg.lips.g, reg.lips.b) / Math.max(baseSat, 0.01),
+    // Lip redness relative to baseline
+    lipRelRed   : (reg.lips.r / Math.max(reg.lips.g+reg.lips.b, 1)) / Math.max(baseline.r/(baseline.g+baseline.b+1), 0.5),
+    // Eye brightness relative to face
+    eyeRelBri   : luminance(avgOf([reg.leftEye,reg.rightEye]).r, avgOf([reg.leftEye,reg.rightEye]).g, avgOf([reg.leftEye,reg.rightEye]).b) / Math.max(baseBri, 0.05),
+    // Yellow index
+    yellowIdx   : (baseline.r + baseline.g - baseline.b*1.6) / Math.max(baseline.r+baseline.g, 1),
+    // Skin evenness (variance across regions)
+    evenness    : 1 - Math.min(variance(skinParts.map(p=>p.r/Math.max(baseBri*255,1)))/0.08, 1),
+    // Under-eye darkness
+    underEyeDark: 1 - (luminance(reg.underEye.r,reg.underEye.g,reg.underEye.b)/Math.max(baseBri,0.05)),
+    // Redness ratio
+    rednessRatio: (baseline.r - baseline.g) / Math.max(baseline.r, 1),
+  };
+
+  // ── Step 4: Deficiency rules ─────────────────────────────────
+  const deficiencies = [], foods = new Set(), activities = [], observations = [], positives = [];
+  let score = 78;
+
+  // — Vitamin D —
+  if(metrics.warmth < 0.08 && baseBri > 0.25){
+    const sev = metrics.warmth < 0.02 ? 'High' : 'Medium';
+    deficiencies.push({nutrient:'Vitamin D',severity:sev,icon:'☀️',
+      signs:'Skin shows reduced warm undertones relative to your baseline, which can indicate limited sun exposure or impaired vitamin D synthesis.'});
+    score -= sev==='High'?13:7;
+    ['Salmon','Tuna','Egg yolks','Fortified milk','Mushrooms','Sardines','Mackerel'].forEach(f=>foods.add(f));
+    activities.push('20–30 min daily outdoor exposure between 10am–2pm for natural UVB synthesis');
+  }
+
+  // — Iron / Anemia —
+  if(metrics.lipRelSat < 0.72){
+    const sev = metrics.lipRelSat < 0.45 ? 'High' : 'Medium';
+    deficiencies.push({nutrient:'Iron',severity:sev,icon:'🩸',
+      signs:'Lip coloration is significantly less saturated than your skin baseline — a common indicator of reduced hemoglobin associated with iron deficiency.'});
+    score -= sev==='High'?14:8;
+    ['Spinach','Lentils','Red meat','Pumpkin seeds','Tofu','Broccoli','Fortified cereal','Dark chocolate'].forEach(f=>foods.add(f));
+    activities.push('Light aerobic exercise (walking or cycling 20–30 min) to improve blood circulation');
+  } else if(metrics.lipRelSat > 1.2 && metrics.lipRelRed > 1.1){
+    positives.push('Lip saturation looks healthy relative to your complexion — a positive sign of good circulation and adequate iron.');
+    score += 4;
+  }
+
+  // — Vitamin B12 —
+  if(metrics.yellowIdx > 0.62 && baseBri > 0.3){
+    const sev = metrics.yellowIdx > 0.75 ? 'High' : 'Medium';
+    deficiencies.push({nutrient:'Vitamin B12',severity:sev,icon:'🧬',
+      signs:'Relative yellow cast detected in skin regions compared to expected skin tone — B12 deficiency can alter red blood cell health causing slight yellowing.'});
+    score -= sev==='High'?11:6;
+    ['Beef liver','Clams','Dairy products','Eggs','Nutritional yeast','Fortified cereals','Tempeh'].forEach(f=>foods.add(f));
+    activities.push('Request a B12 blood test from your doctor — deficiency is easily treated with supplements');
+  }
+
+  // — Dehydration —
+  if(metrics.eyeRelBri < 0.72 || metrics.underEyeDark > 0.3){
+    const sev = (metrics.eyeRelBri < 0.55 || metrics.underEyeDark > 0.45) ? 'High' : 'Medium';
+    deficiencies.push({nutrient:'Hydration',severity:sev,icon:'💧',
+      signs:`Eye area appears ${sev==='High'?'notably':'slightly'} duller than your facial average${metrics.underEyeDark>0.3?' with visible under-eye shadows — a classic dehydration marker':''}.`});
+    score -= sev==='High'?10:5;
+    ['Water (2–3L daily)','Coconut water','Cucumber','Watermelon','Celery','Oranges','Chia seeds'].forEach(f=>foods.add(f));
+    activities.push('Drink 250ml water every 2 hours — set phone reminders if you tend to forget');
+    activities.push('Reduce caffeine and alcohol which accelerate fluid loss significantly');
+  } else {
+    positives.push('Eye brightness relative to your face looks well-hydrated — your fluid intake seems adequate.');
+    score += 3;
+  }
+
+  // — Vitamin C / Skin evenness —
+  if(metrics.evenness < 0.55){
+    const sev = metrics.evenness < 0.35 ? 'High' : 'Medium';
+    deficiencies.push({nutrient:'Vitamin C & Antioxidants',severity:sev,icon:'🍊',
+      signs:'Uneven tone distribution across facial zones detected — oxidative stress and low antioxidant intake are common causes of patchy skin coloring.'});
+    score -= sev==='High'?9:5;
+    ['Bell peppers','Kiwi','Strawberries','Citrus fruits','Kale','Broccoli','Papaya','Guava'].forEach(f=>foods.add(f));
+    activities.push('Apply SPF 30+ sunscreen daily — UV accelerates the oxidative skin damage visible here');
+  } else {
+    positives.push('Skin tone distribution across your face looks relatively even — a sign of good antioxidant balance.');
+    score += 3;
+  }
+
+  // — Omega-3 / Inflammation —
+  if(metrics.rednessRatio > 0.22){
+    deficiencies.push({nutrient:'Omega-3 Fatty Acids',severity:'Medium',icon:'🐟',
+      signs:'Elevated redness relative to your baseline tone may indicate low-grade inflammation — omega-3s help regulate inflammatory pathways in skin.'});
+    score -= 6;
+    ['Salmon','Mackerel','Flaxseeds','Chia seeds','Walnuts','Hemp seeds','Avocado'].forEach(f=>foods.add(f));
+    activities.push('Reduce processed foods and refined sugars — they are known inflammatory triggers');
+  }
+
+  // — Zinc (T-zone vs cheek differential) —
+  const tzone = luminance(reg.nose.r, reg.nose.g, reg.nose.b);
+  const cheek = luminance(avgOf([reg.leftCheek,reg.rightCheek]).r, avgOf([reg.leftCheek,reg.rightCheek]).g, avgOf([reg.leftCheek,reg.rightCheek]).b);
+  if(Math.abs(tzone-cheek)/Math.max(baseBri,0.05) > 0.35){
+    deficiencies.push({nutrient:'Zinc',severity:'Low',icon:'⚗️',
+      signs:'T-zone and cheek zones show contrast in luminosity — zinc plays a key role in sebum regulation and even skin texture.'});
+    score -= 4;
+    ['Oysters','Pumpkin seeds','Beef','Chickpeas','Cashews','Quinoa','Hemp seeds'].forEach(f=>foods.add(f));
+  }
+
+  // ── Global positives ─────────────────────────────────────────
+  if(baseBri > 0.3 && baseBri < 0.8 && metrics.evenness > 0.65)
+    positives.push('Overall skin luminosity is in a healthy range for your tone — good baseline radiance detected.');
+  if(deficiencies.length === 0)
+    positives.push('No significant visible deficiency markers detected. Your facial indicators look balanced.');
+
+  // ── Default activities always ─────────────────────────────────
+  activities.push('7–9 hours of quality sleep nightly — skin regeneration primarily happens during deep sleep');
+  activities.push('20 min moderate exercise 5×/week to boost circulation and support nutrient delivery');
+  if(!activities.some(a=>a.includes('stress')))
+    activities.push('10 min daily meditation or breathwork — chronic stress depletes B vitamins and disrupts skin health');
+
+  // ── Fallback foods ────────────────────────────────────────────
+  ['Leafy greens','Berries','Legumes','Whole grains','Sweet potato','Greek yogurt'].forEach(f=>foods.add(f));
+
+  score = Math.max(22, Math.min(96, Math.round(score)));
+  const scoreLabel = score>=82?'Excellent':score>=70?'Good':score>=55?'Fair':'Needs Attention';
+
+  return {
+    score, scoreLabel,
+    summary: buildSummary(score, deficiencies.length),
+    deficiencies: deficiencies.slice(0,6),
+    foods: [...foods].slice(0,12),
+    activities: [...new Set(activities)].slice(0,6),
+    observations: buildObservations(metrics, baseBri, baseLum),
+    positives: positives.join(' ') || 'Scan complete — overall face looks balanced.',
+    capturedAt: new Date().toISOString(),
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SHOW RESULTS
+// ═══════════════════════════════════════════════════════════════
+function showResults(r){
+  // Header
+  $('rh-bg').src = state.capturedDataURL;
+  $('r-title').textContent = r.scoreLabel;
+  $('r-summary').textContent = r.summary;
+
+  // Score ring animation
+  const fill = $('sr-fill');
+  const circumference = 345.4;
+  const cls = r.score>=75?'hi':r.score>=55?'mid':'lo';
+  fill.className = 'sr-fill '+cls;
+  fill.style.strokeDashoffset = circumference;
+
+  showPage('results');
+
+  // Animate score counter
+  setTimeout(()=>{
+    const offset = circumference - (r.score/100)*circumference;
+    fill.style.strokeDashoffset = offset;
+    animateCount($('r-score-num'), 0, r.score, 1200);
+  }, 200);
+
+  // Build body
+  const body = $('results-body');
+  body.innerHTML = '';
+
+  // — Observations —
+  addSection(body, 'What we observed');
+  const obsCard = el('div','r-card');
+  obsCard.innerHTML = `<div class="r-card-body">${esc(r.observations)}</div>`;
+  body.appendChild(obsCard);
+
+  // — Positives —
+  if(r.positives){
+    addSection(body,'Healthy signs');
+    const pc = el('div','pos-card');
+    pc.innerHTML = '✅ '+esc(r.positives);
+    body.appendChild(pc);
+  }
+
+  // — Deficiencies —
+  if(r.deficiencies.length){
+    addSection(body,'Nutrient concerns flagged');
+    r.deficiencies.forEach((d,i)=>{
+      const card = el('div','r-card');
+      card.style.animationDelay = (i*0.08)+'s';
+      card.innerHTML = `
+        <div class="r-card-header">
+          <div class="r-card-icon" style="background:rgba(255,255,255,.05)">${d.icon||'⚠️'}</div>
+          <span class="r-card-title">${esc(d.nutrient)}</span>
+          <span class="r-card-badge ${d.severity==='High'?'b-hi':d.severity==='Medium'?'b-md':'b-lo'}">${esc(d.severity)}</span>
+        </div>
+        <div class="r-card-body">${esc(d.signs)}</div>`;
+      body.appendChild(card);
+    });
+  }
+
+  // — Foods —
+  if(r.foods.length){
+    addSection(body,'Recommended foods');
+    const fc = el('div','r-card');
+    fc.innerHTML = '<div class="food-grid">'+r.foods.map(f=>`<div class="food-chip">${esc(f)}</div>`).join('')+'</div>';
+    body.appendChild(fc);
+  }
+
+  // — Activities —
+  if(r.activities.length){
+    addSection(body,'Recommended activities');
+    const ac = el('div','r-card');
+    ac.innerHTML = '<div class="act-list">'+r.activities.map((a,i)=>`
+      <div class="act-item">
+        <div class="act-num">${i+1}</div>
+        <div class="act-text">${esc(a)}</div>
+      </div>`).join('')+'</div>';
+    body.appendChild(ac);
+  }
+
+  // — Disclaimer —
+  const disc = el('div','disclaimer');
+  disc.innerHTML = '<span>⚠️</span><span>Educational analysis based on visible pixel-level color indicators — not a medical diagnosis. Always consult a qualified healthcare professional for health concerns.</span>';
+  body.appendChild(disc);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SAVE TO HISTORY
+// ═══════════════════════════════════════════════════════════════
+function saveToHistory(result, imgURL){
+  try{
+    const history = JSON.parse(localStorage.getItem('fw_history')||'[]');
+    history.unshift({ score:result.score, label:result.scoreLabel,
+      defCount:result.deficiencies.length, capturedAt:result.capturedAt,
+      thumb:imgURL.substring(0,300)  // small thumbnail reference
+    });
+    localStorage.setItem('fw_history', JSON.stringify(history.slice(0,10)));
+    showToast('Report saved to history ✓');
+  } catch(e){ showToast('Could not save — storage full'); }
+}
+
+function loadHistory(){
+  const hist = JSON.parse(localStorage.getItem('fw_history')||'[]');
+  const body = $('hist-body');
+  if(!hist.length){ body.innerHTML='<div class="hist-empty">No scans yet — take your first scan to see history here.</div>'; return; }
+  body.innerHTML = hist.map((h,i)=>{
+    const cls = h.score>=75?'hi':h.score>=55?'mid':'lo';
+    const d = new Date(h.capturedAt);
+    const dateStr = d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'});
+    return `<div class="hist-item">
+      <div class="hist-score ${cls}">${h.score}</div>
+      <div class="hist-info">
+        <div class="hist-label">${esc(h.label)}</div>
+        <div class="hist-date">${dateStr}</div>
+        <div class="hist-flags">${h.defCount} concern${h.defCount!==1?'s':''} flagged</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PIXEL HELPERS
+// ═══════════════════════════════════════════════════════════════
+function sampleRegion(ctx,x,y,w,h){
+  x=Math.max(0,Math.round(x)); y=Math.max(0,Math.round(y));
+  w=Math.max(1,Math.round(w)); h=Math.max(1,Math.round(h));
+  const cw=ctx.canvas.width,ch=ctx.canvas.height;
+  w=Math.min(w,cw-x); h=Math.min(h,ch-y);
+  if(w<=0||h<=0) return {r:128,g:100,b:90};
+  const data=ctx.getImageData(x,y,w,h).data;
+  let sr=0,sg=0,sb=0,n=0;
+  for(let i=0;i<data.length;i+=4){if(data[i+3]<10)continue;sr+=data[i];sg+=data[i+1];sb+=data[i+2];n++;}
+  if(!n) return {r:128,g:100,b:90};
+  return {r:sr/n,g:sg/n,b:sb/n};
+}
+function avgOf(arr){
+  const s={r:0,g:0,b:0};
+  arr.forEach(a=>{s.r+=a.r;s.g+=a.g;s.b+=a.b});
+  return {r:s.r/arr.length,g:s.g/arr.length,b:s.b/arr.length};
+}
+function colorSaturation(r,g,b){
+  const mx=Math.max(r,g,b)/255,mn=Math.min(r,g,b)/255,l=(mx+mn)/2;
+  if(mx===mn)return 0;
+  return l>0.5?(mx-mn)/(2-mx-mn):(mx-mn)/(mx+mn);
+}
+function luminance(r,g,b){return(0.299*r+0.587*g+0.114*b)/255}
+function variance(arr){
+  const m=arr.reduce((a,b)=>a+b,0)/arr.length;
+  return arr.reduce((s,v)=>s+(v-m)**2,0)/arr.length;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+function setStatus(phase, main, sub=''){
+  $('status-main').textContent = main;
+  $('status-sub').textContent  = sub;
+}
+
+function updateLightMeter(lum){
+  const lb = $('light-bar'), ll = $('light-label'), bh = $('boost-hint');
+  lb.className='light-bar';
+  if(lum < 0.18){
+    ll.textContent='Low light — move to brighter area'; ll.className='light-label light-low';
+    bh.style.opacity='1';
+  } else if(lum > 0.82){
+    ll.textContent='Too bright — avoid direct glare'; ll.className='light-label light-hi';
+    bh.style.opacity='0';
+  } else {
+    ll.textContent='Lighting: good ✓'; ll.className='light-label light-ok';
+    bh.style.opacity='0';
+  }
+}
+
+function updateOvalProgress(conf){
+  const circ=748, el=$('oval-prog');
+  el.style.strokeDashoffset = circ - Math.min(conf,1)*circ;
+}
+
+function updateOvalColor(mode){
+  const el=$('oval-prog');
+  if(mode==='lock'){el.style.stroke='#00e676';}
+  else if(mode==='search'){el.style.stroke='rgba(255,255,255,.25)';}
+}
+
+function showRegionDots(show){
+  const container=$('rdots');
+  if(!show){container.querySelectorAll('.rdot').forEach(d=>{d.style.opacity='0';}); return;}
+  const positions=[
+    {l:'50%',t:'12%'},{l:'22%',t:'40%'},{l:'78%',t:'40%'},
+    {l:'50%',t:'55%'},{l:'36%',t:'30%'},{l:'64%',t:'30%'},
+    {l:'50%',t:'72%'},{l:'50%',t:'42%'},
+  ];
+  if(!container.children.length){
+    positions.forEach(p=>{
+      const d=document.createElement('div'); d.className='rdot';
+      d.style.left=p.l; d.style.top=p.t; container.appendChild(d);
+    });
+  }
+  container.querySelectorAll('.rdot').forEach((d,i)=>{
+    setTimeout(()=>{d.style.opacity='1';},i*80);
+    setTimeout(()=>{d.style.opacity='0';},i*80+600);
+  });
+}
+
+function addSection(parent, title){
+  const t=el('div','r-section-title'); t.textContent=title; parent.appendChild(t);
+}
+
+function el(tag,cls){ const e=document.createElement(tag); if(cls)e.className=cls; return e; }
+
+function esc(s){
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function animateCount(el,from,to,dur){
+  const start=performance.now();
+  function step(now){
+    const t=Math.min((now-start)/dur,1);
+    el.textContent=Math.round(from+(to-from)*t);
+    if(t<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function showToast(msg){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2800);
+}
+
+function buildSummary(score, defCount){
+  if(score>=82) return `Your facial indicators look strong across all key zones. ${defCount===0?'No significant concerns detected.':'A few minor areas are worth monitoring.'}`;
+  if(score>=70) return `A generally healthy picture with ${defCount} area${defCount!==1?'s':''} showing potential nutritional gaps worth addressing.`;
+  if(score>=55) return `Your scan flagged ${defCount} indicator${defCount!==1?'s':''} that suggest some nutritional attention could benefit your wellness.`;
+  return `Several visible wellness markers need attention. The personalized recommendations below are a strong starting point.`;
+}
+
+function buildObservations(m, baseBri, baseLum){
+  const parts=[];
+  const tone = baseBri < 0.25 ? 'deep' : baseBri < 0.45 ? 'medium-dark' : baseBri < 0.65 ? 'medium' : 'light';
+  parts.push(`Scan detected a ${tone} skin tone with ${baseLum<0.2?'low-light':'adequate'} ambient lighting conditions — analysis normalized accordingly.`);
+  if(m.warmth < 0.05) parts.push('Skin shows cool undertones with limited warmth differential.');
+  if(m.underEyeDark > 0.3) parts.push('Under-eye region appears darker relative to mid-face, suggesting fatigue or fluid retention.');
+  if(m.evenness > 0.7) parts.push('Skin tone distribution across zones is even.');
+  else if(m.evenness < 0.45) parts.push('Notable tonal variation across facial regions detected.');
+  if(m.lipRelSat > 1.15) parts.push('Lip color saturation is healthy relative to complexion.');
+  return parts.join(' ');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EVENT WIRING
+// ═══════════════════════════════════════════════════════════════
+$('back-btn').addEventListener('click',()=>{
+  showPage('scan');
+  // Reset for new scan
+  state.phase = 'searching';
+  state.faceHoldFrames = 0;
+  updateOvalProgress(0);
+  updateOvalColor('search');
+  document.querySelectorAll('.astep').forEach(s=>{s.className='astep';s.querySelector('.astep-icon').textContent='⬤';});
+  $('a-bar-fill').style.width='0%';
+  startDetectionLoop();
+});
+
+$('btn-retake').addEventListener('click',()=>{
+  showPage('scan');
+  state.phase='searching';
+  state.faceHoldFrames=0;
+  updateOvalProgress(0);
+  updateOvalColor('search');
+  document.querySelectorAll('.astep').forEach(s=>{s.className='astep';s.querySelector('.astep-icon').textContent='⬤';});
+  $('a-bar-fill').style.width='0%';
+  startDetectionLoop();
+});
+
+$('btn-save').addEventListener('click',()=>{
+  if(state.lastResult) saveToHistory(state.lastResult, state.capturedDataURL||'');
+});
+
+$('history-btn').addEventListener('click',()=>{
+  loadHistory();
+  $('panel-history').classList.add('open');
+});
+
+$('hist-close').addEventListener('click',()=>{
+  $('panel-history').classList.remove('open');
+});
+
+// ── Boot ────────────────────────────────────────────────────────
+startCamera();
+</script>
+</body>
+</html>
